@@ -1,85 +1,163 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Sparkles, Send, Paperclip, Radio, Bot, User as UserIcon } from "lucide-react";
+import { createFileRoute } from '@tanstack/react-router';
+import { useState, useRef, useEffect } from "react";
+import { Send, Bot, User, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { PageHeader } from "@/components/page-header";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import { aiChat } from "@/lib/api";
 
-export const Route = createFileRoute("/_app/chat")({
-  component: ChatPage,
-  head: () => ({ meta: [{ title: "AI Chat · ResQAI" }] }),
+// 1. Tells TanStack Router to generate the page
+export const Route = createFileRoute('/_app/chat')({
+  component: Chat,
 });
 
-type Msg = { role: "user" | "ai"; content: string; time: string };
+// 2. The standard component logic
+function Chat() {
+  const [messages, setMessages] = useState([
+    {
+      id: '1',
+      role: 'model',
+      content: "Hello! I am your ResQAI Emergency Copilot. I can provide real-time guidance on natural disasters, evacuations, and safety protocols. How can I assist you right now?",
+      timestamp: new Date()
+    }
+  ]);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
-const seed: Msg[] = [
-  { role: "ai", content: "Good afternoon. I'm ResQAI Copilot. Ask me about active incidents, resource allocation, or predictive models.", time: "14:02" },
-  { role: "user", content: "Summarize the flood risk for District 7 in the next 6 hours.", time: "14:03" },
-  { role: "ai", content: "District 7 shows a 78% probability of moderate-to-severe flooding within 6 hours. Riverside sensor R-04 recorded +42cm in 90 minutes. Recommended: pre-position 2 rescue units at Grid B-14 and issue a Level 2 advisory to 12,400 residents.", time: "14:03" },
-];
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, isLoading]);
 
-const suggestions = [
-  "Draft an ICS-201 for the wildfire on Ridgeline North",
-  "Which regions have the highest surge in citizen reports?",
-  "Predict shelter capacity needs for the next 12 hours",
-];
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || isLoading) return;
 
-function ChatPage() {
-  const [messages] = useState<Msg[]>(seed);
-  const [draft, setDraft] = useState("");
+    const userMessageContent = input.trim();
+    setInput("");
+    setIsLoading(true);
+
+    const userMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: userMessageContent,
+      timestamp: new Date()
+    };
+    
+    // @ts-ignore - bypassing strict type for quick implementation
+    setMessages((prev) => [...prev, userMessage]);
+
+    try {
+      const backendHistory = messages.map(msg => ({
+        role: msg.role,
+        content: msg.content
+      }));
+
+      const data = await aiChat(userMessageContent, backendHistory);
+
+      const aiMessage = {
+        id: crypto.randomUUID(),
+        role: 'model',
+        content: data.reply,
+        timestamp: new Date()
+      };
+
+      // @ts-ignore
+      setMessages((prev) => [...prev, aiMessage]);
+
+      // Fallback for recommendations without toast
+      if (data.recommendations && data.recommendations.length > 0) {
+        console.log(`Action item: ${data.recommendations[0]}`);
+      }
+
+    } catch (error) {
+      console.error("API Communication Error:", error);
+      alert("Connection Failed: Could not reach the ResQAI backend server. Please verify Uvicorn is up.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-8rem)] max-w-5xl flex-col">
-      <PageHeader
-        eyebrow="AI Copilot"
-        title="ResQAI Chat"
-        description="Natural-language access to every signal, model, and workflow."
-        actions={<Badge variant="secondary" className="gap-1.5"><span className="h-2 w-2 rounded-full bg-success" />Model v2.4</Badge>}
-      />
+    <div className="flex flex-col h-[calc(100vh-4rem)] max-w-4xl mx-auto p-4 space-y-4">
+      {/* Header Banner */}
+      <div className="flex items-center justify-between p-4 bg-muted/50 rounded-xl border">
+        <div className="flex items-center space-x-3">
+          <div className="p-2 bg-primary/10 rounded-lg">
+            <Bot className="w-6 h-6 text-primary" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold flex items-center gap-2">
+              ResQAI Copilot <Sparkles className="w-4 h-4 text-amber-500 fill-amber-500" />
+            </h2>
+            <p className="text-xs text-muted-foreground">Connected to live Gemini Analysis Engine</p>
+          </div>
+        </div>
+        <Badge variant="outline" className="text-emerald-500 border-emerald-500 bg-emerald-500/5 animate-pulse">
+          Live Connection
+        </Badge>
+      </div>
 
-      <div className="card-elevated flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex-1 space-y-6 overflow-y-auto p-6">
-          {messages.map((m, i) => (
-            <div key={i} className={`flex gap-3 ${m.role === "user" ? "flex-row-reverse" : ""}`}>
-              <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${m.role === "ai" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
-                {m.role === "ai" ? <Bot className="h-4 w-4" /> : <UserIcon className="h-4 w-4" />}
+      {/* Main Chat Display Area */}
+      <ScrollArea className="flex-1 p-4 border rounded-xl bg-card">
+        <div className="space-y-4">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`flex gap-3 max-w-[80%] ${
+                msg.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto'
+              }`}
+            >
+              <div className={`p-2 h-8 w-8 rounded-lg shrink-0 flex items-center justify-center ${
+                msg.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted border'
+              }`}>
+                {msg.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
               </div>
-              <div className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm ${m.role === "ai" ? "bg-muted text-foreground" : "bg-primary text-primary-foreground"}`}>
-                <p className="leading-relaxed">{m.content}</p>
-                <div className={`mt-1 text-[10px] ${m.role === "ai" ? "text-muted-foreground" : "text-primary-foreground/70"}`}>{m.time}</div>
+              
+              <div className={`p-3 rounded-xl text-sm ${
+                msg.role === 'user' 
+                  ? 'bg-primary text-primary-foreground rounded-tr-none' 
+                  : 'bg-muted rounded-tl-none whitespace-pre-wrap'
+              }`}>
+                {msg.content}
               </div>
             </div>
           ))}
-        </div>
 
-        <div className="border-t border-border p-4">
-          <div className="mb-3 flex flex-wrap gap-2">
-            {suggestions.map((s) => (
-              <button
-                key={s}
-                onClick={() => setDraft(s)}
-                className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground transition hover:bg-muted"
-              >
-                <Sparkles className="mr-1 inline h-3 w-3" />{s}
-              </button>
-            ))}
-          </div>
-          <div className="relative">
-            <Textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Ask ResQAI Copilot…"
-              className="min-h-[60px] resize-none rounded-xl pr-24"
-            />
-            <div className="absolute bottom-2 right-2 flex items-center gap-1">
-              <Button size="icon" variant="ghost" className="h-8 w-8"><Paperclip className="h-4 w-4" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8"><Radio className="h-4 w-4" /></Button>
-              <Button size="icon" className="h-8 w-8"><Send className="h-4 w-4" /></Button>
+          {isLoading && (
+            <div className="flex gap-3 max-w-[80%] mr-auto">
+              <div className="p-2 h-8 w-8 rounded-lg bg-muted border flex items-center justify-center animate-pulse">
+                <Bot className="w-4 h-4" />
+              </div>
+              <div className="p-3 bg-muted rounded-xl rounded-tl-none text-sm text-muted-foreground flex items-center gap-2">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
+                </span>
+                Copilot is thinking...
+              </div>
             </div>
-          </div>
+          )}
+          <div ref={scrollRef} />
         </div>
-      </div>
+      </ScrollArea>
+
+      {/* Input Form Footer */}
+      <form onSubmit={handleSendMessage} className="flex gap-2">
+        <Input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask for safety guidelines, evacuation routes, or crisis support..."
+          disabled={isLoading}
+          className="flex-1"
+        />
+        <Button type="submit" disabled={isLoading || !input.trim()}>
+          <Send className="w-4 h-4" />
+        </Button>
+      </form>
     </div>
   );
 }
